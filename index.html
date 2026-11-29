@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>マシマシレーダー</title>
+<meta name="theme-color" content="#121417">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<style>
+:root{--bg:#121417;--panel:#1d2126;--line:#2c3238;--text:#eef0f2;--sub:#9aa3ad;--amber:#f2a33a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none}
+main{max-width:440px;margin:0 auto;padding:calc(10px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom))}
+.top{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--sub)}
+.top b{color:var(--text);font-size:17px;letter-spacing:.05em}
+#dev{width:100%;display:block;margin:2px auto 0;touch-action:manipulation}
+.legend{text-align:center;font-size:12px;color:var(--sub);margin:0 0 10px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px;margin:0 3px 0 8px}
+.card{background:var(--panel);border-radius:16px;padding:12px 14px;border:1px solid var(--line);min-height:150px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.nm{font-size:17px;font-weight:600}
+.sub{color:var(--sub);font-size:13px;margin-top:3px}
+.cap{color:var(--amber);font-size:14px;margin:8px 0 10px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{font:inherit;font-size:14px;border:none;border-radius:12px;padding:11px 8px;background:#2c3238;color:var(--text);border-bottom:3px solid #0b0d0f;cursor:pointer}
+button:active{transform:translateY(2px);border-bottom-width:1px}
+button:disabled{opacity:.45}
+button.pri{background:var(--amber);color:#2b1a00;border-bottom-color:#9a5f10}
+button.grn{background:#9fd36a;color:#173404;border-bottom-color:#4f7d22}
+.bar{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
+.bar button{font-size:12.5px;padding:11px 2px}
+.banner{background:#4a3410;color:#ffd99a;font-size:13px;padding:8px 10px;border-radius:10px;margin-bottom:8px;display:none;line-height:1.5}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:16px;width:min(92vw,420px);max-height:82vh;padding:14px}
+dialog::backdrop{background:rgba(0,0,0,.65)}
+h3{margin:0 0 8px;font-size:16px}
+.sw{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.sw button{padding:8px 10px;display:flex;align-items:center;gap:6px;font-size:13px}
+.sw button.on{outline:2px solid #9fd36a}
+.chip{width:16px;height:16px;border-radius:50%;display:inline-block;border:1px solid #000}
+.cand{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid var(--line);gap:8px;font-size:14px}
+.cand small{color:var(--sub)}
+.cand button{flex:none;padding:8px 12px}
+.tag{background:#4a3410;color:#ffd99a;font-size:11px;padding:1px 6px;border-radius:6px;margin-left:6px}
+.set-row{display:flex;align-items:center;gap:10px;margin:10px 0;font-size:14px}
+input[type=color]{width:48px;height:34px;border:none;background:none;padding:0}
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#000c;color:#fff;padding:9px 14px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw}
+</style>
+</head>
+<body>
+<main>
+<div id="lineBanner" class="banner">LINEの中で開いています。位置や方位がうまく動かない場合は、右上（または右下）のメニューから「ブラウザで開く」を選んでください。</div>
+<div class="top"><b>マシマシレーダー</b><span id="gps">位置を取得中…</span></div>
+
+<svg id="dev" viewBox="0 0 300 330" aria-label="ラーメンレーダー">
+<defs>
+<linearGradient id="gRim" x1="0" y1="0" x2="1" y2="1">
+<stop id="r0" offset="0"/><stop id="r1" offset=".32"/><stop id="r2" offset=".47"/><stop id="r3" offset=".64"/><stop id="r4" offset="1"/>
+</linearGradient>
+<linearGradient id="gBev" x1="1" y1="1" x2="0" y2="0">
+<stop id="b0" offset="0"/><stop id="b1" offset=".5"/><stop id="b2" offset="1"/>
+</linearGradient>
+<radialGradient id="gScr" cx=".5" cy=".42" r=".62">
+<stop offset="0" stop-color="#2f6b16"/><stop offset=".7" stop-color="#1b470b"/><stop offset="1" stop-color="#0b2604"/>
+</radialGradient>
+<radialGradient id="gIn" cx=".5" cy=".62" r=".56">
+<stop offset=".74" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".6"/>
+</radialGradient>
+<linearGradient id="gChop" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0" stop-color="#7a4b1a"/><stop offset=".45" stop-color="#e0ab62"/><stop offset="1" stop-color="#6e4214"/>
+</linearGradient>
+<radialGradient id="gAmb" cx=".38" cy=".35" r=".7">
+<stop offset="0" stop-color="#fff6d2"/><stop offset=".4" stop-color="#ffb43d"/><stop offset="1" stop-color="#a85e08"/>
+</radialGradient>
+<radialGradient id="gWht" cx=".38" cy=".35" r=".7">
+<stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#e6eaee"/><stop offset="1" stop-color="#7f8890"/>
+</radialGradient>
+<filter id="glow" x="-1.5" y="-1.5" width="4" height="4">
+<feGaussianBlur stdDeviation="2.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+</filter>
+<clipPath id="clipScr"><circle cx="150" cy="180" r="93"/></clipPath>
+</defs>
+
+<ellipse cx="154" cy="318" rx="114" ry="9" fill="#000" opacity=".5"/>
+<g id="chop" style="cursor:pointer">
+<rect x="175" y="0" width="95" height="85" fill="transparent"/>
+<rect x="190" y="2" width="9" height="120" rx="4" fill="url(#gChop)" transform="rotate(28 194 62)"/>
+<rect x="206" y="6" width="9" height="120" rx="4" fill="url(#gChop)" transform="rotate(28 210 66)"/>
+</g>
+<circle cx="152" cy="178" r="139" fill="#000" opacity=".55"/>
+<circle cx="150" cy="175" r="138" fill="url(#gRim)"/>
+<circle cx="150" cy="175" r="127" fill="url(#gBev)"/>
+<circle cx="150" cy="175" r="124" fill="url(#gRim)"/>
+<circle id="band" cx="150" cy="175" r="116" fill="none" stroke-width="5" stroke-dasharray="9 5"/>
+<circle cx="150" cy="175" r="108" fill="url(#gBev)"/>
+<circle cx="150" cy="175" r="104.5" fill="url(#gRim)"/>
+<circle cx="150" cy="178" r="98" fill="#040704"/>
+<circle cx="150" cy="180" r="93" fill="url(#gScr)"/>
+<g clip-path="url(#clipScr)">
+<g stroke="#5aa12c" stroke-opacity=".5" fill="none" stroke-width="1">
+<circle cx="150" cy="180" r="86"/><circle cx="150" cy="180" r="57"/><circle cx="150" cy="180" r="28"/>
+<line x1="150" y1="85" x2="150" y2="275"/><line x1="55" y1="180" x2="245" y2="180"/>
+</g>
+<g id="sweep"></g>
+<text id="nmark" x="150" y="104" text-anchor="middle" fill="#cdeaa6" font-size="11" font-weight="700">N</text>
+<text id="rt" x="150" y="126" text-anchor="middle" fill="#cdeaa6" font-size="11" opacity=".85">1km</text>
+<g id="blips"></g>
+<polygon points="150,170 143,188 150,184 157,188" fill="#f4f6f8" filter="url(#glow)"/>
+<circle cx="150" cy="180" r="93" fill="url(#gIn)" pointer-events="none"/>
+<path d="M80 152 A76 76 0 0 1 162 103 A86 86 0 0 0 93 165 Z" fill="#fff" opacity=".13" pointer-events="none"/>
+</g>
+<circle cx="150" cy="180" r="93" fill="none" stroke="#000" stroke-opacity=".7" stroke-width="2" pointer-events="none"/>
+</svg>
+
+<div class="legend"><i style="background:#ffb43d"></i>未捕獲<i style="background:#e6eaee"></i>捕獲済　／　箸を押すとレンジ切替</div>
+<div class="card" id="card"></div>
+<div class="bar">
+<button id="bFind">候補を探す</button>
+<button id="bAdd">ここを登録</button>
+<button id="bShare" class="grn">共有</button>
+<button id="bSet">設定</button>
+</div>
+</main>
+
+<dialog id="dCand">
+<h3>周りのラーメン店（半径3km）</h3>
+<div class="sub">「二郎系?」は店名から自動で推定した目安です。確認してから追加してください。データはOpenStreetMap。</div>
+<div id="candBody"></div>
+<button style="width:100%;margin-top:10px" id="bCandClose">閉じる</button>
+</dialog>
+
+<dialog id="dSet">
+<h3>設定</h3>
+<div class="sub">丼の色</div>
+<div class="sw" id="presets"></div>
+<div class="set-row">好きな色を選ぶ <input type="color" id="cPick"></div>
+<div class="set-row"><label><input type="checkbox" id="snd"> 音を鳴らす</label></div>
+<button id="bComp" style="width:100%">方位センサーをオンにする</button>
+<div class="sub" style="margin:12px 0 6px">店リストの受け渡し（捕獲記録は渡りません）</div>
+<div class="btns"><button id="bExp">店リストを保存</button><button id="bImp">店リストを読込</button></div>
+<input type="file" id="fImp" accept="application/json,.json" hidden>
+<button class="grn" id="bLine" style="width:100%;margin-top:10px">LINEでアプリを送る</button>
+<button style="width:100%;margin-top:8px" id="bSetClose">閉じる</button>
+</dialog>
+<div id="toast"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const NS='http://www.w3.org/2000/svg';
+const KEY='mashimashi_radar_v1';
+const RANGES=[500,1000,3000];
+const PRESETS=[['磨いた鉄','#7d8790'],['丼の赤','#a8431f'],['黒漆','#2a2a2e'],['真鍮','#b08d3c'],['白磁','#e6e2d8']];
+const JIRO_RE=/二郎|ジロ|じろ|豚|ブタ|ぶた|マシ|インスパイア|ガッツリ|がっつり|極太|背脂/;
+
+let state={shops:[],rim:'#7d8790',sound:true,range:1};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.shops))state=Object.assign(state,s);}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
+
+let pos=null,demo=false,heading=0,compassOn=false,selId=null,dirty=true,demoShops=[],alerted=new Set();
+
+const rad=d=>d*Math.PI/180;
+function dist(a,b){const dl=rad(b.lat-a.lat),dn=rad(b.lon-a.lon);const h=Math.sin(dl/2)**2+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(dn/2)**2;return 2*6371000*Math.asin(Math.sqrt(h));}
+function bear(a,b){const y=Math.sin(rad(b.lon-a.lon))*Math.cos(rad(b.lat));const x=Math.cos(rad(a.lat))*Math.sin(rad(b.lat))-Math.sin(rad(a.lat))*Math.cos(rad(b.lat))*Math.cos(rad(b.lon-a.lon));return(Math.atan2(y,x)*180/Math.PI+360)%360;}
+function dest(p,b,d){return{lat:p.lat+d*Math.cos(rad(b))/111320,lon:p.lon+d*Math.sin(rad(b))/(111320*Math.cos(rad(p.lat)))};}
+const DIRS=['北','北東','東','南東','南','南西','西','北西'];
+const dirName=b=>DIRS[Math.round(b/45)%8];
+const fmtD=d=>d>=1000?(d/1000).toFixed(1)+'km':Math.round(d)+'m';
+function todayIso(){const t=new Date();return t.getFullYear()+'-'+(t.getMonth()+1)+'-'+t.getDate();}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const list=()=>demo?demoShops:state.shops;
+function mk(t,a){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e;}
+function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.opacity=0,2600);}
+
+function hx(h){h=h.replace('#','');return[0,2,4].map(i=>parseInt(h.substr(i,2),16));}
+function mix(a,b,t){const A=hx(a),B=hx(b);return'#'+A.map((v,i)=>Math.round(v+(B[i]-v)*t).toString(16).padStart(2,'0')).join('');}
+function lum(h){const[r,g,b]=hx(h);return(.299*r+.587*g+.114*b)/255;}
+function applyRim(c){
+  const s=(id,col)=>$(id).setAttribute('stop-color',col);
+  s('r0',mix(c,'#ffffff',.78));s('r1',c);s('r2',mix(c,'#ffffff',.55));s('r3',mix(c,'#000000',.4));s('r4',mix(c,'#000000',.74));
+  s('b0',mix(c,'#ffffff',.6));s('b1',c);s('b2',mix(c,'#000000',.62));
+  $('band').setAttribute('stroke',lum(c)>.55?mix(c,'#000000',.35):mix(c,'#ffffff',.4));
+  $('cPick').value=c;
+  document.querySelectorAll('#presets button').forEach(b=>b.classList.toggle('on',b.dataset.c===c));
+}
+
+function arcPt(a,r){const t=rad(a);return[150+r*Math.sin(t),180-r*Math.cos(t)];}
+(function buildSweep(){const g=$('sweep');
+  for(let k=0;k<12;k++){const[x1,y1]=arcPt(-(k+1)*3.5,96),[x2,y2]=arcPt(-k*3.5,96);
+    g.appendChild(mk('path',{d:`M150 180 L${x1.toFixed(1)} ${y1.toFixed(1)} A96 96 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}Z`,fill:'#8fe04a','fill-opacity':(.34*(1-k/12)).toFixed(3)}));}
+  g.appendChild(mk('line',{x1:150,y1:180,x2:150,y2:84,stroke:'#c8f59a','stroke-width':2}));})();
+
+let blipRefs=[];
+function buildBlips(){
+  const g=$('blips');g.innerHTML='';blipRefs=[];
+  const R=RANGES[state.range];$('rt').textContent=R>=1000?R/1000+'km':R+'m';
+  const[nx,ny]=arcPt(-heading,76);$('nmark').setAttribute('x',nx.toFixed(1));$('nmark').setAttribute('y',(ny+4).toFixed(1));
+  if(!pos)return;
+  list().forEach(s=>{
+    const d=dist(pos,s);if(d>R)return;
+    const th=(bear(pos,s)-heading+360)%360;
+    const[x,y]=arcPt(th,Math.max(7,d/R*86));
+    const grp=mk('g',{});grp.style.cursor='pointer';
+    const vis=s.visits&&s.visits.length>0;
+    if(s.id===selId)grp.appendChild(mk('circle',{cx:x.toFixed(1),cy:y.toFixed(1),r:11.5,fill:'none',stroke:'#e8ffd0','stroke-width':1.6}));
+    grp.appendChild(mk('circle',{cx:x.toFixed(1),cy:y.toFixed(1),r:6.5,fill:vis?'url(#gWht)':'url(#gAmb)',filter:'url(#glow)'}));
+    grp.appendChild(mk('circle',{cx:x.toFixed(1),cy:y.toFixed(1),r:16,fill:'transparent'}));
+    grp.addEventListener('click',()=>{selId=s.id;dirty=true;renderCard();clickSnd();});
+    g.appendChild(grp);blipRefs.push({el:grp,a:th,id:s.id});
+  });
+}
+
+let ac=null;
+function unlock(){if(!ac){try{ac=new(window.AudioContext||window.webkitAudioContext)();}catch(e){}}if(ac&&ac.state==='suspended')ac.resume();}
+function tone(f,dur,vol,type){if(!ac||!state.sound)return;const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(vol,ac.currentTime);g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+dur);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+dur);}
+function clickSnd(){tone(240,.035,.18,'square');setTimeout(()=>tone(180,.03,.12,'square'),45);if(navigator.vibrate)navigator.vibrate(12);}
+
+let sweep=0,last=performance.now();
+function frame(t){
+  const dt=Math.min(.1,(t-last)/1000);last=t;
+  if(dirty){buildBlips();dirty=false;}
+  const prev=sweep;sweep=(sweep+dt*120)%360;
+  $('sweep').setAttribute('transform',`rotate(${sweep.toFixed(1)} 150 180)`);
+  blipRefs.forEach(b=>{
+    const diff=(sweep-b.a+720)%360,pd=(prev-b.a+720)%360;
+    b.el.setAttribute('opacity',(.28+.72*Math.pow(1-diff/360,3)).toFixed(2));
+    if(diff<pd)tone(b.id===selId?1760:1320,.07,b.id===selId?.05:.025);
+  });
+  requestAnimationFrame(frame);
+}
+
+function setHeading(h){if(h==null||isNaN(h))return;const d=((h-heading+540)%360)-180;heading=(heading+d*.25+360)%360;dirty=true;}
+function startCompass(){
+  if(compassOn)return;
+  const go=()=>{compassOn=true;
+    if('ondeviceorientationabsolute' in window){window.addEventListener('deviceorientationabsolute',e=>{if(e.alpha!=null)setHeading(360-e.alpha);});}
+    else{window.addEventListener('deviceorientation',e=>{if(e.webkitCompassHeading!=null)setHeading(e.webkitCompassHeading);else if(e.absolute&&e.alpha!=null)setHeading(360-e.alpha);});}
+  };
+  if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+    DeviceOrientationEvent.requestPermission().then(r=>{if(r==='granted')go();else toast('方位の許可がないので、北が上の表示になります');}).catch(()=>{});
+  }else go();
+}
+
+function nearest(){let best=null,bd=1e18;list().forEach(s=>{const d=dist(pos,s);if(d<bd){bd=d;best=s;}});return best;}
+function renderCard(){
+  const c=$('card'),L=list();
+  if(!pos){c.innerHTML='<div class="nm">位置を取得中…</div><div class="sub">位置情報の利用を「許可」してください。</div>';return;}
+  if(!L.length){c.innerHTML='<div class="nm">店がまだありません</div><div class="sub">下の「候補を探す」で周りのラーメン店を検索して、二郎系を追加してください。今いる店は「ここを登録」でも追加できます。</div>';return;}
+  let s=L.find(x=>x.id===selId);if(!s){s=nearest();selId=s.id;dirty=true;}
+  const d=dist(pos,s),b=bear(pos,s),v=s.visits||[];
+  const lv=v.length?v[v.length-1].split('-'):null;
+  c.innerHTML=`<div class="row"><span class="nm">${esc(s.name)}</span><span class="sub">${esc(s.src||'')}</span></div>
+<div class="sub">${dirName(b)} ${fmtD(d)} ・ 徒歩${Math.max(1,Math.round(d/80))}分${d>RANGES[state.range]?' ・ レンジ外':''}</div>
+${s.hours?`<div class="sub">営業時間（登録情報）: ${esc(s.hours)}</div>`:''}
+<div class="cap">${d<30?'<b>目の前！</b>　':''}${v.length?`捕獲 ${v.length}杯 ・ 最終 ${+lv[1]}/${+lv[2]}`:'未捕獲'}</div>
+<div class="btns"><button class="pri" data-a="eat">食べた！記録</button><button data-a="nav">ナビ</button><button data-a="undo">1杯取り消し</button><button data-a="del">リストから外す</button></div>`;
+}
+$('card').addEventListener('click',e=>{
+  const btn=e.target.closest('button');if(!btn)return;const a=btn.dataset.a;
+  const s=list().find(x=>x.id===selId);if(!s)return;
+  if(a==='nav'){window.open(`https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}&travelmode=walking`,'_blank');return;}
+  if(a==='eat'){(s.visits=s.visits||[]).push(todayIso());tone(880,.12,.1);setTimeout(()=>tone(1320,.18,.1),120);if(navigator.vibrate)navigator.vibrate([30,40,30]);toast('捕獲！ '+s.visits.length+'杯目');}
+  if(a==='undo'){if(s.visits&&s.visits.length)s.visits.pop();}
+  if(a==='del'){if(!confirm(s.name+' をリストから外しますか？（この店の捕獲記録も消えます）'))return;const L=list();L.splice(L.indexOf(s),1);selId=null;}
+  if(!demo)save();dirty=true;renderCard();
+});
+
+let cardT=0;
+function onPos(){
+  const now=Date.now();if(now-cardT>1000){cardT=now;renderCard();}
+  list().forEach(s=>{if((s.visits||[]).length)return;if(dist(pos,s)<30&&!alerted.has(s.id)){alerted.add(s.id);if(navigator.vibrate)navigator.vibrate([80,60,80,60,200]);tone(1760,.25,.08);toast(s.name+' が目の前です！');}});
+}
+function startDemo(){
+  if(pos&&!demo)return;demo=true;const base={lat:35.6812,lon:139.7671};pos=base;
+  const o=[[40,380,'麺屋 ヤサイマシ（デモ）',0],[200,720,'豚骨 鉄丼（デモ）',3],[300,150,'極太堂（デモ）',1],[110,2100,'背脂番長（デモ）',0],[250,2600,'アブラ屋（デモ）',5],[340,900,'マシ亭（デモ）',0]];
+  demoShops=o.map(([b,d,n,v],i)=>{const p=dest(base,b,d);return{id:'demo'+i,name:n,lat:p.lat,lon:p.lon,hours:'11:00-15:00, 17:00-21:00',visits:Array(v).fill('2026-11-2'),src:'デモ'};});
+  $('gps').textContent='デモ表示中（位置情報なし）';dirty=true;renderCard();
+}
+if('geolocation' in navigator){
+  navigator.geolocation.watchPosition(p=>{
+    if(demo){demo=false;selId=null;}
+    pos={lat:p.coords.latitude,lon:p.coords.longitude};
+    $('gps').textContent='GPS ±'+Math.round(p.coords.accuracy)+'m';dirty=true;onPos();
+  },()=>startDemo(),{enableHighAccuracy:true,maximumAge:3000,timeout:15000});
+  setTimeout(()=>{if(!pos)startDemo();},10000);
+}else startDemo();
+
+$('chop').addEventListener('click',()=>{
+  unlock();const c=$('chop');c.setAttribute('transform','translate(-3.3 6.2)');setTimeout(()=>c.removeAttribute('transform'),110);
+  clickSnd();state.range=(state.range+1)%RANGES.length;save();dirty=true;renderCard();toast('レンジ '+fmtD(RANGES[state.range]));
+});
+document.addEventListener('click',()=>{unlock();startCompass();},{once:true});
+
+async function findCands(){
+  if(!pos){toast('位置を取得中です');return;}
+  const dlg=$('dCand'),body=$('candBody');dlg.showModal();
+  body.innerHTML='<p class="sub">検索中…（10〜20秒かかることがあります）</p>';
+  const q=`[out:json][timeout:25];(nwr["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"ramen"](around:3000,${pos.lat},${pos.lon});nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"ラーメン|らーめん|拉麺|麺|二郎|豚"](around:3000,${pos.lat},${pos.lon}););out center tags;`;
+  try{
+    const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)});
+    if(!r.ok)throw new Error(r.status);const j=await r.json();
+    const m=new Map();
+    (j.elements||[]).forEach(el=>{const lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(lat==null)return;const t=el.tags||{};const id='osm-'+el.type+el.id;m.set(id,{id,name:t.name||t['name:ja']||'（名称不明）',lat,lon,hours:t.opening_hours||'',visits:[],src:'OSM'});});
+    const arr=[...m.values()].map(s=>({s,d:dist(pos,s),j:JIRO_RE.test(s.name)})).sort((a,b)=>(b.j-a.j)||(a.d-b.d));
+    if(!arr.length){body.innerHTML='<p class="sub">見つかりませんでした。「ここを登録」で手動追加できます。</p>';return;}
+    body.innerHTML=arr.map((x,i)=>{const has=list().some(y=>y.id===x.s.id);return`<div class="cand"><div>${esc(x.s.name)}${x.j?'<span class="tag">二郎系?</span>':''}<br><small>${dirName(bear(pos,x.s))} ${fmtD(x.d)}</small></div><button data-i="${i}" ${has?'disabled':''}>${has?'追加済':'追加'}</button></div>`;}).join('');
+    body.onclick=e=>{const btn=e.target.closest('button[data-i]');if(!btn||btn.disabled)return;const x=arr[+btn.dataset.i];list().push(x.s);if(!demo)save();btn.textContent='追加済';btn.disabled=true;selId=x.s.id;dirty=true;renderCard();};
+  }catch(err){body.innerHTML='<p class="sub">検索に失敗しました（電波状況か、検索サーバーの混雑の可能性があります）。少し待ってからもう一度お試しください。</p>';}
+}
+$('bFind').onclick=findCands;
+$('bCandClose').onclick=()=>$('dCand').close();
+
+$('bAdd').onclick=()=>{
+  if(demo||!pos){toast('位置情報が取れていないので登録できません');return;}
+  const n=prompt('今いる場所の店名を入力してください');if(!n||!n.trim())return;
+  const s={id:'m-'+Date.now(),name:n.trim(),lat:pos.lat,lon:pos.lon,hours:'',visits:[],src:'手動'};
+  state.shops.push(s);save();selId=s.id;dirty=true;renderCard();toast('登録しました');
+};
+
+const shareUrl=()=>location.origin+location.pathname+'?openExternalBrowser=1';
+const SHARE_TEXT='二郎系を探せ！マシマシレーダー';
+const lineSend=()=>{location.href='https://line.me/R/msg/text/?'+encodeURIComponent(SHARE_TEXT+'\n'+shareUrl());};
+$('bShare').onclick=()=>{if(navigator.share)navigator.share({title:'マシマシレーダー',text:SHARE_TEXT,url:shareUrl()}).catch(()=>{});else lineSend();};
+$('bLine').onclick=lineSend;
+
+$('bSet').onclick=()=>{$('snd').checked=state.sound;$('dSet').showModal();};
+$('bSetClose').onclick=()=>$('dSet').close();
+PRESETS.forEach(([n,c])=>{const b=document.createElement('button');b.dataset.c=c;b.innerHTML=`<span class="chip" style="background:${c}"></span>${n}`;b.onclick=()=>{state.rim=c;save();applyRim(c);};$('presets').appendChild(b);});
+$('cPick').addEventListener('input',e=>{state.rim=e.target.value;save();applyRim(state.rim);});
+$('snd').onchange=e=>{state.sound=e.target.checked;save();};
+$('bComp').onclick=()=>{startCompass();toast(compassOn?'方位センサーはオンです':'方位センサーを確認しています');};
+$('bExp').onclick=()=>{
+  const data={shops:state.shops.map(({id,name,lat,lon,hours,src})=>({id,name,lat,lon,hours,src}))};
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:'application/json'}));a.download='mashimashi-shops.json';a.click();
+};
+$('bImp').onclick=()=>$('fImp').click();
+$('fImp').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{const d=JSON.parse(await f.text());let n=0;
+    (d.shops||[]).forEach(s=>{if(!s||typeof s.lat!=='number'||typeof s.lon!=='number'||!s.name)return;if(state.shops.some(x=>x.id===s.id))return;state.shops.push({id:String(s.id||('i-'+Date.now()+n)),name:String(s.name),lat:s.lat,lon:s.lon,hours:String(s.hours||''),src:String(s.src||'読込'),visits:[]});n++;});
+    save();dirty=true;renderCard();toast(n+'店を追加しました');
+  }catch(err){toast('ファイルを読み込めませんでした');}
+  e.target.value='';
+};
+
+if(/\bLine\//i.test(navigator.userAgent))$('lineBanner').style.display='block';
+applyRim(state.rim);renderCard();requestAnimationFrame(frame);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
