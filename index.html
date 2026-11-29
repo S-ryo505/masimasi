@@ -138,6 +138,7 @@ input[type=color]{width:48px;height:34px;border:none;background:none;padding:0}
 <div class="set-row">好きな色を選ぶ <input type="color" id="cPick"></div>
 <div class="set-row"><label><input type="checkbox" id="snd"> 音を鳴らす</label></div>
 <button id="bComp" style="width:100%">方位センサーをオンにする</button>
+<button id="bSim" class="pri" style="width:100%;margin-top:8px">接近テスト（店に近づく体験）</button>
 <div class="sub" style="margin:12px 0 6px">店リストの受け渡し（捕獲記録は渡りません）</div>
 <div class="btns"><button id="bExp">店リストを保存</button><button id="bImp">店リストを読込</button></div>
 <input type="file" id="fImp" accept="application/json,.json" hidden>
@@ -207,27 +208,77 @@ function buildBlips(){
     grp.appendChild(mk('circle',{cx:x.toFixed(1),cy:y.toFixed(1),r:6.5,fill:vis?'url(#gWht)':'url(#gAmb)',filter:'url(#glow)'}));
     grp.appendChild(mk('circle',{cx:x.toFixed(1),cy:y.toFixed(1),r:16,fill:'transparent'}));
     grp.addEventListener('click',()=>{selId=s.id;dirty=true;renderCard();clickSnd();});
-    g.appendChild(grp);blipRefs.push({el:grp,a:th,id:s.id});
+    g.appendChild(grp);blipRefs.push({el:grp,a:th,id:s.id,x,y});
   });
 }
 
-let ac=null;
+let ac=null,nbuf=null;
 function unlock(){if(!ac){try{ac=new(window.AudioContext||window.webkitAudioContext)();}catch(e){}}if(ac&&ac.state==='suspended')ac.resume();}
-function tone(f,dur,vol,type){if(!ac||!state.sound)return;const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(vol,ac.currentTime);g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+dur);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+dur);}
-function clickSnd(){tone(240,.035,.18,'square');setTimeout(()=>tone(180,.03,.12,'square'),45);if(navigator.vibrate)navigator.vibrate(12);}
+function tone(f,dur,vol,type,delay,f2){
+  if(!ac||!state.sound)return;const t=ac.currentTime+(delay||0);
+  const o=ac.createOscillator(),g=ac.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f,t);
+  if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.003);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur+.02);
+}
+function noise(dur,vol,freq,q,delay){
+  if(!ac||!state.sound)return;
+  if(!nbuf){nbuf=ac.createBuffer(1,Math.floor(ac.sampleRate*.1),ac.sampleRate);const d=nbuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;}
+  const t=ac.currentTime+(delay||0),s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();
+  s.buffer=nbuf;f.type='bandpass';f.frequency.value=freq;f.Q.value=q;
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  s.connect(f).connect(g).connect(ac.destination);s.start(t);s.stop(t+dur+.01);
+}
+function clickSnd(){noise(.008,.35,4000,1.5);tone(2200,.012,.08,'square',0,1200);if(navigator.vibrate)navigator.vibrate(8);}
+function switchSnd(){
+  noise(.014,1,3200,1.1);tone(1800,.02,.3,'square',0,800);tone(140,.06,.45,'sine',0,60);
+  noise(.01,.55,4800,1.6,.085);tone(2600,.014,.16,'square',.085,1500);
+  if(navigator.vibrate)navigator.vibrate([14,70,8]);
+}
+function pikon(){tone(1568,.075,.09,'square');tone(2093,.13,.09,'square',.08);}
 
-let sweep=0,last=performance.now();
+let pulses=[];
+function pulseAt(x,y){const c=mk('circle',{cx:x.toFixed(1),cy:y.toFixed(1),r:7,fill:'none',stroke:'#fff1c4','stroke-width':2});$('blips').appendChild(c);pulses.push({el:c,t0:performance.now()});}
+function proxTarget(){
+  if(!pos)return null;const R=RANGES[state.range];let best=null;
+  list().forEach(s=>{if((s.visits||[]).length)return;const d=dist(pos,s);if(d<=R&&(!best||d<best.d))best={s,d};});
+  return best;
+}
+
+let sweep=0,last=performance.now(),nextPing=0,sim=null,realPos=null;
 function frame(t){
   const dt=Math.min(.1,(t-last)/1000);last=t;
+  if(sim)simStep(t);
   if(dirty){buildBlips();dirty=false;}
-  const prev=sweep;sweep=(sweep+dt*120)%360;
+  sweep=(sweep+dt*120)%360;
   $('sweep').setAttribute('transform',`rotate(${sweep.toFixed(1)} 150 180)`);
-  blipRefs.forEach(b=>{
-    const diff=(sweep-b.a+720)%360,pd=(prev-b.a+720)%360;
-    b.el.setAttribute('opacity',(.28+.72*Math.pow(1-diff/360,3)).toFixed(2));
-    if(diff<pd)tone(b.id===selId?1760:1320,.07,b.id===selId?.05:.025);
-  });
+  blipRefs.forEach(b=>{const diff=(sweep-b.a+720)%360;b.el.setAttribute('opacity',(.28+.72*Math.pow(1-diff/360,3)).toFixed(2));});
+  const tg=proxTarget();
+  if(tg&&t>=nextPing){
+    pikon();
+    const ratio=Math.min(1,tg.d/RANGES[state.range]);
+    nextPing=t+(.3+2.5*ratio*ratio)*1000;
+    const b=blipRefs.find(x=>x.id===tg.s.id);if(b)pulseAt(b.x,b.y);
+  }
+  pulses=pulses.filter(p=>{const k=(t-p.t0)/600;if(k>=1||!p.el.isConnected){p.el.remove();return false;}p.el.setAttribute('r',(7+16*k).toFixed(1));p.el.setAttribute('opacity',(1-k).toFixed(2));return true;});
   requestAnimationFrame(frame);
+}
+
+function startSim(){
+  unlock();const base=realPos||{lat:35.6812,lon:139.7671};
+  const target=dest(base,30,900);
+  demo=true;demoShops=[{id:'sim',name:'テスト店（接近テスト）',lat:target.lat,lon:target.lon,hours:'',visits:[],src:'テスト'},
+    Object.assign({id:'sim2',name:'捕獲済みの店（テスト）',hours:'',visits:['2026-11-2'],src:'テスト'},dest(base,250,400))];
+  sim={t0:performance.now(),base,target};selId='sim';alerted.delete('sim');state.range=1;nextPing=0;
+  pos=base;$('gps').textContent='接近テスト中（約25秒）';dirty=true;renderCard();
+}
+function simStep(t){
+  const k=Math.min(1,(t-sim.t0)/25000),e=k*.995;
+  pos={lat:sim.base.lat+(sim.target.lat-sim.base.lat)*e,lon:sim.base.lon+(sim.target.lon-sim.base.lon)*e};
+  dirty=true;onPos();
+  if(t-sim.t0>31000){sim=null;selId=null;
+    if(realPos){demo=false;pos=realPos;$('gps').textContent='GPS';}else{pos=null;demo=false;startDemo();}
+    dirty=true;renderCard();toast('接近テストを終了しました');}
 }
 
 function setHeading(h){if(h==null||isNaN(h))return;const d=((h-heading+540)%360)-180;heading=(heading+d*.25+360)%360;dirty=true;}
@@ -279,16 +330,18 @@ function startDemo(){
 }
 if('geolocation' in navigator){
   navigator.geolocation.watchPosition(p=>{
+    realPos={lat:p.coords.latitude,lon:p.coords.longitude};
+    if(sim)return;
     if(demo){demo=false;selId=null;}
-    pos={lat:p.coords.latitude,lon:p.coords.longitude};
+    pos=realPos;
     $('gps').textContent='GPS ±'+Math.round(p.coords.accuracy)+'m';dirty=true;onPos();
   },()=>startDemo(),{enableHighAccuracy:true,maximumAge:3000,timeout:15000});
   setTimeout(()=>{if(!pos)startDemo();},10000);
 }else startDemo();
 
 $('chop').addEventListener('click',()=>{
-  unlock();const c=$('chop');c.setAttribute('transform','translate(-3.3 6.2)');setTimeout(()=>c.removeAttribute('transform'),110);
-  clickSnd();state.range=(state.range+1)%RANGES.length;save();dirty=true;renderCard();toast('レンジ '+fmtD(RANGES[state.range]));
+  unlock();const c=$('chop');c.setAttribute('transform','translate(-4.4 8.3)');setTimeout(()=>c.removeAttribute('transform'),90);
+  switchSnd();state.range=(state.range+1)%RANGES.length;save();dirty=true;renderCard();toast('レンジ '+fmtD(RANGES[state.range]));
 });
 document.addEventListener('click',()=>{unlock();startCompass();},{once:true});
 
@@ -329,6 +382,7 @@ $('bSetClose').onclick=()=>$('dSet').close();
 PRESETS.forEach(([n,c])=>{const b=document.createElement('button');b.dataset.c=c;b.innerHTML=`<span class="chip" style="background:${c}"></span>${n}`;b.onclick=()=>{state.rim=c;save();applyRim(c);};$('presets').appendChild(b);});
 $('cPick').addEventListener('input',e=>{state.rim=e.target.value;save();applyRim(state.rim);});
 $('snd').onchange=e=>{state.sound=e.target.checked;save();};
+$('bSim').onclick=()=>{$('dSet').close();startSim();};
 $('bComp').onclick=()=>{startCompass();toast(compassOn?'方位センサーはオンです':'方位センサーを確認しています');};
 $('bExp').onclick=()=>{
   const data={shops:state.shops.map(({id,name,lat,lon,hours,src})=>({id,name,lat,lon,hours,src}))};
