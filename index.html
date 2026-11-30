@@ -139,6 +139,7 @@ input[type=color]{width:48px;height:34px;border:none;background:none;padding:0}
 <div class="set-row"><label><input type="checkbox" id="snd"> 音を鳴らす</label></div>
 <button id="bComp" style="width:100%">方位センサーをオンにする</button>
 <button id="bSim" class="pri" style="width:100%;margin-top:8px">接近テスト（店に近づく体験）</button>
+<button id="bAuto" style="width:100%;margin-top:8px">二郎系を今すぐ再検索</button>
 <div class="sub" style="margin:12px 0 6px">店リストの受け渡し（捕獲記録は渡りません）</div>
 <div class="btns"><button id="bExp">店リストを保存</button><button id="bImp">店リストを読込</button></div>
 <input type="file" id="fImp" accept="application/json,.json" hidden>
@@ -155,7 +156,7 @@ const RANGES=[500,1000,3000,10000];
 const PRESETS=[['磨いた鉄','#7d8790'],['丼の赤','#a8431f'],['黒漆','#2a2a2e'],['真鍮','#b08d3c'],['白磁','#e6e2d8']];
 const JIRO_RE=/二郎|ジロ|じろ|豚|ブタ|ぶた|マシ|インスパイア|ガッツリ|がっつり|極太|背脂/;
 
-let state={shops:[],rim:'#7d8790',sound:true,range:1};
+let state={shops:[],rim:'#7d8790',sound:true,range:1,hidden:[],autoAt:null};
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.shops))state=Object.assign(state,s);}catch(e){}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
 
@@ -297,7 +298,7 @@ function nearest(){let best=null,bd=1e18;list().forEach(s=>{const d=dist(pos,s);
 function renderCard(){
   const c=$('card'),L=list();
   if(!pos){c.innerHTML='<div class="nm">位置を取得中…</div><div class="sub">位置情報の利用を「許可」してください。</div>';return;}
-  if(!L.length){c.innerHTML='<div class="nm">店がまだありません</div><div class="sub">下の「候補を探す」で周りのラーメン店を検索して、二郎系を追加してください。今いる店は「ここを登録」でも追加できます。</div>';return;}
+  if(!L.length){c.innerHTML='<div class="nm">'+(autoBusy?'二郎系を自動検索中…':'周辺15kmに二郎系が見つかっていません')+'</div><div class="sub">自動検索で見つからない店は、「候補を探す」から追加するか、店の前で「ここを登録」を押してください。</div>';return;}
   let s=L.find(x=>x.id===selId);if(!s){s=nearest();selId=s.id;dirty=true;}
   const d=dist(pos,s),b=bear(pos,s),v=s.visits||[];
   const lv=v.length?v[v.length-1].split('-'):null;
@@ -313,12 +314,50 @@ $('card').addEventListener('click',e=>{
   if(a==='nav'){window.open(`https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}&travelmode=walking`,'_blank');return;}
   if(a==='eat'){(s.visits=s.visits||[]).push(todayIso());tone(880,.12,.1);setTimeout(()=>tone(1320,.18,.1),120);if(navigator.vibrate)navigator.vibrate([30,40,30]);toast('捕獲！ '+s.visits.length+'杯目');}
   if(a==='undo'){if(s.visits&&s.visits.length)s.visits.pop();}
-  if(a==='del'){if(!confirm(s.name+' をリストから外しますか？（この店の捕獲記録も消えます）'))return;const L=list();L.splice(L.indexOf(s),1);selId=null;}
+  if(a==='del'){if(!confirm(s.name+' をリストから外しますか？（この店の捕獲記録も消えます）'))return;const L=list();L.splice(L.indexOf(s),1);selId=null;if(!demo&&String(s.id).startsWith('osm-')&&!state.hidden.includes(s.id))state.hidden.push(s.id);}
   if(!demo)save();dirty=true;renderCard();
 });
 
+const AUTO_Q='二郎|インスパイア|マシマシ|豚山|野郎ラーメン|ラーメン大|富士丸|蓮爾|千里眼|豚星|用心棒|歴史を刻め|夢を語れ|麺でる|どでん|角ふじ|ぽっぽっ屋|鷹の目|Jiro|JIRO';
+const STRONG_RE=/二郎|インスパイア|マシマシ|豚山|野郎ラーメン|ラーメン大([\s　(（]|$)|富士丸|蓮爾|千里眼|豚星|用心棒|歴史を刻め|夢を語れ|麺でる|どでん|角ふじ|ぽっぽっ屋|鷹の目|ramen\s*jiro|jiro\s*ramen/i;
+const NG_RE=/豚骨|とんこつ|トンコツ|豚カツ|とんかつ|トンカツ|豚丼|豚しゃぶ|寿司|鮨|すし/;
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+async function overpass(q){
+  let last=new Error('no server');
+  for(const u of OVERPASS){
+    try{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)});
+      if(r.ok)return await r.json();last=new Error(r.status);}catch(e){last=e;}
+  }
+  throw last;
+}
+let autoBusy=false,autoFail=0;
+async function maybeAuto(force){
+  if(demo||sim||!pos||autoBusy)return;
+  if(!force&&Date.now()-autoFail<120000)return;
+  const a=state.autoAt;
+  if(!force&&a&&dist(pos,a)<4000&&Date.now()-a.t<7*864e5)return;
+  autoBusy=true;const c={lat:pos.lat,lon:pos.lon};
+  $('gps').textContent='二郎系を自動検索中…';
+  const q=`[out:json][timeout:60];nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"${AUTO_Q}"](around:15000,${c.lat},${c.lon});out center tags;`;
+  try{
+    const j=await overpass(q);let n=0;
+    (j.elements||[]).forEach(el=>{
+      const lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(lat==null)return;
+      const t=el.tags||{},name=t.name||t['name:ja']||'';
+      if(!STRONG_RE.test(name)||NG_RE.test(name))return;
+      const id='osm-'+el.type+el.id;
+      if(state.hidden.includes(id)||state.shops.some(s=>s.id===id))return;
+      state.shops.push({id,name,lat,lon,hours:t.opening_hours||'',visits:[],src:'自動'});n++;
+    });
+    state.autoAt={lat:c.lat,lon:c.lon,t:Date.now()};save();dirty=true;renderCard();
+    const msg=n?'二郎系 '+n+'店を自動で追加しました':(force?'新しい店は見つかりませんでした':'');if(msg)toast(msg);
+  }catch(e){autoFail=Date.now();toast('自動検索に失敗しました（電波か検索サーバーの混雑）。2分後に再挑戦します');}
+  finally{autoBusy=false;$('gps').textContent='GPS';}
+}
+
 let cardT=0;
 function onPos(){
+  maybeAuto();
   const now=Date.now();if(now-cardT>1000){cardT=now;renderCard();}
   list().forEach(s=>{if((s.visits||[]).length)return;if(dist(pos,s)<30&&!alerted.has(s.id)){alerted.add(s.id);if(navigator.vibrate)navigator.vibrate([80,60,80,60,200]);tone(1760,.25,.08);toast(s.name+' が目の前です！');}});
 }
@@ -356,14 +395,13 @@ async function findCands(){
     ?`[out:json][timeout:60];(nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"二郎|ジロ|豚|ブタ|マシ|インスパイア|ガッツリ|がっつり|極太|背脂"]${A};nwr["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"ramen"]${A};);out center tags;`
     :`[out:json][timeout:30];(nwr["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"ramen"]${A};nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"ラーメン|らーめん|拉麺|麺|二郎|豚"]${A};);out center tags;`;
   try{
-    const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)});
-    if(!r.ok)throw new Error(r.status);const j=await r.json();
+    const j=await overpass(q);
     const m=new Map();
     (j.elements||[]).forEach(el=>{const lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(lat==null)return;const t=el.tags||{};const id='osm-'+el.type+el.id;m.set(id,{id,name:t.name||t['name:ja']||'（名称不明）',lat,lon,hours:t.opening_hours||'',visits:[],src:'OSM'});});
     const arr=[...m.values()].map(s=>({s,d:dist(pos,s),j:JIRO_RE.test(s.name)})).sort((a,b)=>(b.j-a.j)||(a.d-b.d)).slice(0,200);
     if(!arr.length){body.innerHTML='<p class="sub">見つかりませんでした。「ここを登録」で手動追加できます。</p>';return;}
     body.innerHTML=arr.map((x,i)=>{const has=list().some(y=>y.id===x.s.id);return`<div class="cand"><div>${esc(x.s.name)}${x.j?'<span class="tag">二郎系?</span>':''}<br><small>${dirName(bear(pos,x.s))} ${fmtD(x.d)}</small></div><button data-i="${i}" ${has?'disabled':''}>${has?'追加済':'追加'}</button></div>`;}).join('');
-    body.onclick=e=>{const btn=e.target.closest('button[data-i]');if(!btn||btn.disabled)return;const x=arr[+btn.dataset.i];list().push(x.s);if(!demo)save();btn.textContent='追加済';btn.disabled=true;selId=x.s.id;dirty=true;renderCard();};
+    body.onclick=e=>{const btn=e.target.closest('button[data-i]');if(!btn||btn.disabled)return;const x=arr[+btn.dataset.i];list().push(x.s);state.hidden=state.hidden.filter(h=>h!==x.s.id);if(!demo)save();btn.textContent='追加済';btn.disabled=true;selId=x.s.id;dirty=true;renderCard();};
   }catch(err){body.innerHTML='<p class="sub">検索に失敗しました（電波状況か、検索サーバーの混雑の可能性があります）。少し待ってからもう一度お試しください。</p>';}
 }
 $('bFind').onclick=findCands;
@@ -388,6 +426,7 @@ PRESETS.forEach(([n,c])=>{const b=document.createElement('button');b.dataset.c=c
 $('cPick').addEventListener('input',e=>{state.rim=e.target.value;save();applyRim(state.rim);});
 $('snd').onchange=e=>{state.sound=e.target.checked;save();};
 $('bSim').onclick=()=>{$('dSet').close();startSim();};
+$('bAuto').onclick=()=>{$('dSet').close();if(demo||!pos){toast('位置情報が取れていないので検索できません');return;}maybeAuto(true);};
 $('bComp').onclick=()=>{startCompass();toast(compassOn?'方位センサーはオンです':'方位センサーを確認しています');};
 $('bExp').onclick=()=>{
   const data={shops:state.shops.map(({id,name,lat,lon,hours,src})=>({id,name,lat,lon,hours,src}))};
