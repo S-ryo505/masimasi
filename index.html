@@ -125,7 +125,7 @@ input[type=color]{width:48px;height:34px;border:none;background:none;padding:0}
 </main>
 
 <dialog id="dCand">
-<h3>周りのラーメン店（半径3km）</h3>
+<h3 id="candTitle">周りのラーメン店</h3>
 <div class="sub">「二郎系?」は店名から自動で推定した目安です。確認してから追加してください。データはOpenStreetMap。</div>
 <div id="candBody"></div>
 <button style="width:100%;margin-top:10px" id="bCandClose">閉じる</button>
@@ -151,7 +151,7 @@ input[type=color]{width:48px;height:34px;border:none;background:none;padding:0}
 const $=id=>document.getElementById(id);
 const NS='http://www.w3.org/2000/svg';
 const KEY='mashimashi_radar_v1';
-const RANGES=[500,1000,3000];
+const RANGES=[500,1000,3000,10000];
 const PRESETS=[['磨いた鉄','#7d8790'],['丼の赤','#a8431f'],['黒漆','#2a2a2e'],['真鍮','#b08d3c'],['白磁','#e6e2d8']];
 const JIRO_RE=/二郎|ジロ|じろ|豚|ブタ|ぶた|マシ|インスパイア|ガッツリ|がっつり|極太|背脂/;
 
@@ -167,7 +167,7 @@ function bear(a,b){const y=Math.sin(rad(b.lon-a.lon))*Math.cos(rad(b.lat));const
 function dest(p,b,d){return{lat:p.lat+d*Math.cos(rad(b))/111320,lon:p.lon+d*Math.sin(rad(b))/(111320*Math.cos(rad(p.lat)))};}
 const DIRS=['北','北東','東','南東','南','南西','西','北西'];
 const dirName=b=>DIRS[Math.round(b/45)%8];
-const fmtD=d=>d>=1000?(d/1000).toFixed(1)+'km':Math.round(d)+'m';
+const fmtD=d=>d>=10000?Math.round(d/1000)+'km':d>=1000?(d/1000).toFixed(1)+'km':Math.round(d)+'m';
 function todayIso(){const t=new Date();return t.getFullYear()+'-'+(t.getMonth()+1)+'-'+t.getDate();}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const list=()=>demo?demoShops:state.shops;
@@ -347,15 +347,20 @@ document.addEventListener('click',()=>{unlock();startCompass();},{once:true});
 
 async function findCands(){
   if(!pos){toast('位置を取得中です');return;}
-  const dlg=$('dCand'),body=$('candBody');dlg.showModal();
-  body.innerHTML='<p class="sub">検索中…（10〜20秒かかることがあります）</p>';
-  const q=`[out:json][timeout:25];(nwr["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"ramen"](around:3000,${pos.lat},${pos.lon});nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"ラーメン|らーめん|拉麺|麺|二郎|豚"](around:3000,${pos.lat},${pos.lon}););out center tags;`;
+  const dlg=$('dCand'),body=$('candBody');
+  const rr=Math.max(3000,RANGES[state.range]),far=rr>3000;
+  $('candTitle').textContent='周りのラーメン店（半径'+fmtD(rr)+'）';dlg.showModal();
+  body.innerHTML='<p class="sub">検索中…（'+(far?'10kmは30秒ほど':'10〜20秒')+'かかることがあります）</p>';
+  const A=`(around:${rr},${pos.lat},${pos.lon})`;
+  const q=far
+    ?`[out:json][timeout:60];(nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"二郎|ジロ|豚|ブタ|マシ|インスパイア|ガッツリ|がっつり|極太|背脂"]${A};nwr["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"ramen"]${A};);out center tags;`
+    :`[out:json][timeout:30];(nwr["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"ramen"]${A};nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"ラーメン|らーめん|拉麺|麺|二郎|豚"]${A};);out center tags;`;
   try{
     const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)});
     if(!r.ok)throw new Error(r.status);const j=await r.json();
     const m=new Map();
     (j.elements||[]).forEach(el=>{const lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(lat==null)return;const t=el.tags||{};const id='osm-'+el.type+el.id;m.set(id,{id,name:t.name||t['name:ja']||'（名称不明）',lat,lon,hours:t.opening_hours||'',visits:[],src:'OSM'});});
-    const arr=[...m.values()].map(s=>({s,d:dist(pos,s),j:JIRO_RE.test(s.name)})).sort((a,b)=>(b.j-a.j)||(a.d-b.d));
+    const arr=[...m.values()].map(s=>({s,d:dist(pos,s),j:JIRO_RE.test(s.name)})).sort((a,b)=>(b.j-a.j)||(a.d-b.d)).slice(0,200);
     if(!arr.length){body.innerHTML='<p class="sub">見つかりませんでした。「ここを登録」で手動追加できます。</p>';return;}
     body.innerHTML=arr.map((x,i)=>{const has=list().some(y=>y.id===x.s.id);return`<div class="cand"><div>${esc(x.s.name)}${x.j?'<span class="tag">二郎系?</span>':''}<br><small>${dirName(bear(pos,x.s))} ${fmtD(x.d)}</small></div><button data-i="${i}" ${has?'disabled':''}>${has?'追加済':'追加'}</button></div>`;}).join('');
     body.onclick=e=>{const btn=e.target.closest('button[data-i]');if(!btn||btn.disabled)return;const x=arr[+btn.dataset.i];list().push(x.s);if(!demo)save();btn.textContent='追加済';btn.disabled=true;selId=x.s.id;dirty=true;renderCard();};
