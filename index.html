@@ -16,6 +16,12 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"
 main{max-width:440px;margin:0 auto;padding:calc(10px + env(safe-area-inset-top)) 14px calc(20px + env(safe-area-inset-bottom))}
 .top{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--sub)}
 .top b{color:var(--text);font-size:17px;letter-spacing:.05em}
+.modesw{display:flex;align-items:center;gap:2px;touch-action:pan-y;cursor:grab;padding:4px 2px;min-width:0}
+.modesw .arr{font-size:22px;color:var(--sub);padding:0 8px;line-height:1}
+.modesw b{display:inline-block;white-space:nowrap}
+.dots{display:flex;gap:5px;margin-left:6px}
+.dots i{width:6px;height:6px;border-radius:50%;background:#3a4148}
+.dots i.on{background:var(--amber)}
 #dev{width:100%;display:block;margin:2px auto 0;touch-action:manipulation}
 .legend{text-align:center;font-size:12px;color:var(--sub);margin:0 0 10px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px;margin:0 3px 0 8px}
@@ -52,7 +58,7 @@ input[type=color]{width:48px;height:34px;border:none;background:none;padding:0}
 <body>
 <main>
 <div id="lineBanner" class="banner">LINEの中で開いています。位置や方位がうまく動かない場合は、右上（または右下）のメニューから「ブラウザで開く」を選んでください。</div>
-<div class="top"><b>マシマシレーダー</b><span id="gps">位置を取得中…</span></div>
+<div class="top"><div class="modesw" id="modeSw"><span class="arr" data-d="-1">‹</span><b id="ttl">マシマシレーダー</b><span class="arr" data-d="1">›</span><span class="dots" id="dots"><i></i><i></i><i></i></span></div><span id="gps">位置を取得中…</span></div>
 
 <svg id="dev" viewBox="0 0 300 330" aria-label="ラーメンレーダー">
 <defs>
@@ -153,11 +159,21 @@ const $=id=>document.getElementById(id);
 const NS='http://www.w3.org/2000/svg';
 const KEY='mashimashi_radar_v1';
 const RANGES=[500,1000,3000,10000];
-const PRESETS=[['磨いた鉄','#7d8790'],['丼の赤','#a8431f'],['黒漆','#2a2a2e'],['真鍮','#b08d3c'],['白磁','#e6e2d8']];
-const JIRO_RE=/二郎|ジロ|じろ|豚|ブタ|ぶた|マシ|インスパイア|ガッツリ|がっつり|極太|背脂/;
+const PRESETS=[['磨いた鉄','#7d8790'],['蒙古の赤','#c0221b'],['家系の黄土','#c8902c'],['丼の赤','#a8431f'],['黒漆','#2a2a2e'],['真鍮','#b08d3c'],['白磁','#e6e2d8']];
+const MODE_KEYS=['jiro','moko','ie'];
+const MODES={
+  jiro:{title:'マシマシレーダー',label:'二郎系',rim:'#7d8790',tag:/二郎|ジロ|じろ|豚|ブタ|ぶた|マシ|インスパイア|ガッツリ|がっつり|極太|背脂/,
+    farQ:'二郎|ジロ|豚|ブタ|マシ|インスパイア|ガッツリ|がっつり|極太|背脂',nearQ:'ラーメン|らーめん|拉麺|麺|二郎|豚'},
+  moko:{title:'モンゴルレーダー',label:'蒙古タンメン中本',rim:'#c0221b',tag:/蒙古|中本|タンメン|激辛|辛/,
+    farQ:'蒙古|中本|タンメン|激辛',nearQ:'ラーメン|らーめん|拉麺|麺|蒙古|中本|タンメン|辛'},
+  ie:{title:'家系レーダー',label:'家系',rim:'#c8902c',tag:/家系|家([\s　(（]|$)|家\s*[^\s]*店/,
+    farQ:'家系|家',nearQ:'ラーメン|らーめん|拉麺|麺|家'}
+};
 
-let state={shops:[],rim:'#7d8790',sound:true,range:1,hidden:[],autoAt:null};
+let state={shops:[],rim:'#7d8790',sound:true,range:1,hidden:[],autoAt:null,mode:'jiro',rims:null,autoVer:0};
 try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.shops))state=Object.assign(state,s);}catch(e){}
+if(!state.rims)state.rims={jiro:state.rim||MODES.jiro.rim,moko:MODES.moko.rim,ie:MODES.ie.rim};
+if(!MODES[state.mode])state.mode='jiro';
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
 
 let pos=null,demo=false,heading=0,compassOn=false,selId=null,dirty=true,demoShops=[],alerted=new Set();
@@ -171,7 +187,9 @@ const dirName=b=>DIRS[Math.round(b/45)%8];
 const fmtD=d=>d>=10000?Math.round(d/1000)+'km':d>=1000?(d/1000).toFixed(1)+'km':Math.round(d)+'m';
 function todayIso(){const t=new Date();return t.getFullYear()+'-'+(t.getMonth()+1)+'-'+t.getDate();}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const list=()=>demo?demoShops:state.shops;
+const pool=()=>demo?demoShops:state.shops;
+const catOf=s=>s.cat||'jiro';
+const list=()=>pool().filter(s=>catOf(s)===state.mode);
 function mk(t,a){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e;}
 function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.opacity=0,2600);}
 
@@ -268,8 +286,8 @@ function frame(t){
 function startSim(){
   unlock();const base=realPos||{lat:35.6812,lon:139.7671};
   const target=dest(base,30,900);
-  demo=true;demoShops=[{id:'sim',name:'テスト店（接近テスト）',lat:target.lat,lon:target.lon,hours:'',visits:[],src:'テスト'},
-    Object.assign({id:'sim2',name:'捕獲済みの店（テスト）',hours:'',visits:['2026-11-2'],src:'テスト'},dest(base,250,400))];
+  demo=true;demoShops=[{id:'sim',cat:state.mode,name:'テスト店（接近テスト）',lat:target.lat,lon:target.lon,hours:'',visits:[],src:'テスト'},
+    Object.assign({id:'sim2',cat:state.mode,name:'捕獲済みの店（テスト）',hours:'',visits:['2026-11-2'],src:'テスト'},dest(base,250,400))];
   sim={t0:performance.now(),base,target};selId='sim';alerted.delete('sim');state.range=1;nextPing=0;
   pos=base;$('gps').textContent='接近テスト中（約25秒）';dirty=true;renderCard();
 }
@@ -298,7 +316,7 @@ function nearest(){let best=null,bd=1e18;list().forEach(s=>{const d=dist(pos,s);
 function renderCard(){
   const c=$('card'),L=list();
   if(!pos){c.innerHTML='<div class="nm">位置を取得中…</div><div class="sub">位置情報の利用を「許可」してください。</div>';return;}
-  if(!L.length){c.innerHTML='<div class="nm">'+(autoBusy?'二郎系を自動検索中…':'周辺15kmに二郎系が見つかっていません')+'</div><div class="sub">自動検索で見つからない店は、「候補を探す」から追加するか、店の前で「ここを登録」を押してください。</div>';return;}
+  if(!L.length){c.innerHTML='<div class="nm">'+(autoBusy?'店を自動検索中…':'周辺15kmに'+MODES[state.mode].label+'が見つかっていません')+'</div><div class="sub">自動検索で見つからない店は、「候補を探す」から追加するか、店の前で「ここを登録」を押してください。</div>';return;}
   let s=L.find(x=>x.id===selId);if(!s){s=nearest();selId=s.id;dirty=true;}
   const d=dist(pos,s),b=bear(pos,s),v=s.visits||[];
   const lv=v.length?v[v.length-1].split('-'):null;
@@ -314,13 +332,23 @@ $('card').addEventListener('click',e=>{
   if(a==='nav'){window.open(`https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}&travelmode=walking`,'_blank');return;}
   if(a==='eat'){(s.visits=s.visits||[]).push(todayIso());tone(880,.12,.1);setTimeout(()=>tone(1320,.18,.1),120);if(navigator.vibrate)navigator.vibrate([30,40,30]);toast('捕獲！ '+s.visits.length+'杯目');}
   if(a==='undo'){if(s.visits&&s.visits.length)s.visits.pop();}
-  if(a==='del'){if(!confirm(s.name+' をリストから外しますか？（この店の捕獲記録も消えます）'))return;const L=list();L.splice(L.indexOf(s),1);selId=null;if(!demo&&String(s.id).startsWith('osm-')&&!state.hidden.includes(s.id))state.hidden.push(s.id);}
+  if(a==='del'){if(!confirm(s.name+' をリストから外しますか？（この店の捕獲記録も消えます）'))return;const P=pool();P.splice(P.indexOf(s),1);selId=null;if(!demo&&String(s.id).startsWith('osm-')&&!state.hidden.includes(s.id))state.hidden.push(s.id);}
   if(!demo)save();dirty=true;renderCard();
 });
 
-const AUTO_Q='二郎|インスパイア|マシマシ|豚山|野郎ラーメン|ラーメン大|富士丸|蓮爾|千里眼|豚星|用心棒|歴史を刻め|夢を語れ|麺でる|どでん|角ふじ|ぽっぽっ屋|鷹の目|Jiro|JIRO';
-const STRONG_RE=/二郎|インスパイア|マシマシ|豚山|野郎ラーメン|ラーメン大([\s　(（]|$)|富士丸|蓮爾|千里眼|豚星|用心棒|歴史を刻め|夢を語れ|麺でる|どでん|角ふじ|ぽっぽっ屋|鷹の目|ramen\s*jiro|jiro\s*ramen/i;
-const NG_RE=/豚骨|とんこつ|トンコツ|豚カツ|とんかつ|トンカツ|豚丼|豚しゃぶ|寿司|鮨|すし/;
+const AUTO_Q='二郎|インスパイア|マシマシ|豚山|野郎ラーメン|ラーメン大|富士丸|蓮爾|千里眼|豚星|用心棒|歴史を刻め|夢を語れ|麺でる|どでん|角ふじ|ぽっぽっ屋|鷹の目|Jiro|JIRO|蒙古|中本|家系|吉村家|本牧家|六角家|壱六家|寿々喜家|末廣家|杉田家|武蔵家|町田商店|魂心家|壱角家|王道家|環2家|環二家|介一家|近藤家|たかさご家';
+const BRAND_Q='中本|蒙古|町田商店|壱角家|魂心家|家系';
+const JIRO_STRONG=/二郎|インスパイア|マシマシ|豚山|野郎ラーメン|ラーメン大([\s　(（]|$)|富士丸|蓮爾|千里眼|豚星|用心棒|歴史を刻め|夢を語れ|麺でる|どでん|角ふじ|ぽっぽっ屋|鷹の目|ramen\s*jiro|jiro\s*ramen/i;
+const JIRO_NG=/豚骨|とんこつ|トンコツ|豚カツ|とんかつ|トンカツ|豚丼|豚しゃぶ|寿司|鮨|すし/;
+const IE_STRONG=/家系|吉村家|本牧家|六角家|壱六家|寿々喜家|末廣家|杉田家|武蔵家|町田商店|魂心家|壱角家|王道家|環2家|環二家|介一家|近藤家|たかさご家/;
+const IE_NG=/吉野家|家系図/;
+function classify(t){
+  const nm=t.name||t['name:ja']||'',n=nm+' '+(t.brand||'')+' '+(t['name:en']||'');
+  if(/蒙古タンメン|蒙古ﾀﾝﾒﾝ|mou?ko\s*tanmen/i.test(n)||(/中本/.test(n)&&(/タンメン|ラーメン|らーめん|蒙古/.test(n)||/ramen|noodle/.test(t.cuisine||''))))return 'moko';
+  if(IE_STRONG.test(n)&&!IE_NG.test(n))return 'ie';
+  if(JIRO_STRONG.test(nm)&&!JIRO_NG.test(nm))return 'jiro';
+  return null;
+}
 const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
 async function overpass(q){
   let last=new Error('no server');
@@ -335,22 +363,23 @@ async function maybeAuto(force){
   if(demo||sim||!pos||autoBusy)return;
   if(!force&&Date.now()-autoFail<120000)return;
   const a=state.autoAt;
-  if(!force&&a&&dist(pos,a)<4000&&Date.now()-a.t<7*864e5)return;
+  if(!force&&state.autoVer===2&&a&&dist(pos,a)<4000&&Date.now()-a.t<7*864e5)return;
   autoBusy=true;const c={lat:pos.lat,lon:pos.lon};
-  $('gps').textContent='二郎系を自動検索中…';
-  const q=`[out:json][timeout:60];nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"${AUTO_Q}"](around:15000,${c.lat},${c.lon});out center tags;`;
+  $('gps').textContent='店を自動検索中…';
+  const A=`(around:15000,${c.lat},${c.lon})`,AM='["amenity"~"^(restaurant|fast_food)$"]';
+  const q=`[out:json][timeout:60];(nwr${AM}["name"~"${AUTO_Q}"]${A};nwr${AM}["brand"~"${BRAND_Q}"]${A};);out center tags;`;
   try{
-    const j=await overpass(q);let n=0;
+    const j=await overpass(q);const cnt={jiro:0,moko:0,ie:0};
     (j.elements||[]).forEach(el=>{
       const lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(lat==null)return;
-      const t=el.tags||{},name=t.name||t['name:ja']||'';
-      if(!STRONG_RE.test(name)||NG_RE.test(name))return;
+      const t=el.tags||{},cat=classify(t);if(!cat)return;
       const id='osm-'+el.type+el.id;
       if(state.hidden.includes(id)||state.shops.some(s=>s.id===id))return;
-      state.shops.push({id,name,lat,lon,hours:t.opening_hours||'',visits:[],src:'自動'});n++;
+      state.shops.push({id,cat,name:t.name||t['name:ja']||t.brand||'（名称不明）',lat,lon,hours:t.opening_hours||'',visits:[],src:'自動'});cnt[cat]++;
     });
-    state.autoAt={lat:c.lat,lon:c.lon,t:Date.now()};save();dirty=true;renderCard();
-    const msg=n?'二郎系 '+n+'店を自動で追加しました':(force?'新しい店は見つかりませんでした':'');if(msg)toast(msg);
+    state.autoAt={lat:c.lat,lon:c.lon,t:Date.now()};state.autoVer=2;save();dirty=true;renderCard();
+    const parts=MODE_KEYS.filter(k=>cnt[k]).map(k=>MODES[k].label+' '+cnt[k]+'店');
+    const msg=parts.length?parts.join('・')+'を自動で追加しました':(force?'新しい店は見つかりませんでした':'');if(msg)toast(msg);
   }catch(e){autoFail=Date.now();toast('自動検索に失敗しました（電波か検索サーバーの混雑）。2分後に再挑戦します');}
   finally{autoBusy=false;$('gps').textContent='GPS';}
 }
@@ -363,8 +392,10 @@ function onPos(){
 }
 function startDemo(){
   if(pos&&!demo)return;demo=true;const base={lat:35.6812,lon:139.7671};pos=base;
-  const o=[[40,380,'麺屋 ヤサイマシ（デモ）',0],[200,720,'豚骨 鉄丼（デモ）',3],[300,150,'極太堂（デモ）',1],[110,2100,'背脂番長（デモ）',0],[250,2600,'アブラ屋（デモ）',5],[340,900,'マシ亭（デモ）',0]];
-  demoShops=o.map(([b,d,n,v],i)=>{const p=dest(base,b,d);return{id:'demo'+i,name:n,lat:p.lat,lon:p.lon,hours:'11:00-15:00, 17:00-21:00',visits:Array(v).fill('2026-11-2'),src:'デモ'};});
+  const o=[['jiro',40,380,'麺屋 ヤサイマシ（デモ）',0],['jiro',200,720,'鉄丼（デモ）',3],['jiro',300,150,'極太堂（デモ）',1],['jiro',110,2100,'背脂番長（デモ）',0],['jiro',340,900,'マシ亭（デモ）',0],
+    ['moko',70,600,'赤い湯気（デモ）',0],['moko',230,1500,'辛旨亭（デモ）',2],['moko',320,2400,'激辛食堂（デモ）',0],
+    ['ie',20,800,'濃厚家（デモ）',1],['ie',150,450,'ほうれん草家（デモ）',0],['ie',260,1800,'海苔三枚家（デモ）',0],['ie',100,2700,'中盛家（デモ）',4]];
+  demoShops=o.map(([cat,b,d,n,v],i)=>{const p=dest(base,b,d);return{id:'demo'+i,cat,name:n,lat:p.lat,lon:p.lon,hours:'11:00-15:00, 17:00-21:00',visits:Array(v).fill('2026-11-2'),src:'デモ'};});
   $('gps').textContent='デモ表示中（位置情報なし）';dirty=true;renderCard();
 }
 if('geolocation' in navigator){
@@ -388,20 +419,21 @@ async function findCands(){
   if(!pos){toast('位置を取得中です');return;}
   const dlg=$('dCand'),body=$('candBody');
   const rr=Math.max(3000,RANGES[state.range]),far=rr>3000;
-  $('candTitle').textContent='周りのラーメン店（半径'+fmtD(rr)+'）';dlg.showModal();
+  const M=MODES[state.mode];
+  $('candTitle').textContent=M.label+'の候補（半径'+fmtD(rr)+'）';dlg.showModal();
   body.innerHTML='<p class="sub">検索中…（'+(far?'10kmは30秒ほど':'10〜20秒')+'かかることがあります）</p>';
   const A=`(around:${rr},${pos.lat},${pos.lon})`;
   const q=far
-    ?`[out:json][timeout:60];(nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"二郎|ジロ|豚|ブタ|マシ|インスパイア|ガッツリ|がっつり|極太|背脂"]${A};nwr["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"ramen"]${A};);out center tags;`
-    :`[out:json][timeout:30];(nwr["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"ramen"]${A};nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"ラーメン|らーめん|拉麺|麺|二郎|豚"]${A};);out center tags;`;
+    ?`[out:json][timeout:60];(nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"${M.farQ}"]${A};nwr["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"ramen"]${A};);out center tags;`
+    :`[out:json][timeout:30];(nwr["amenity"~"^(restaurant|fast_food)$"]["cuisine"~"ramen"]${A};nwr["amenity"~"^(restaurant|fast_food)$"]["name"~"${M.nearQ}"]${A};);out center tags;`;
   try{
     const j=await overpass(q);
     const m=new Map();
-    (j.elements||[]).forEach(el=>{const lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(lat==null)return;const t=el.tags||{};const id='osm-'+el.type+el.id;m.set(id,{id,name:t.name||t['name:ja']||'（名称不明）',lat,lon,hours:t.opening_hours||'',visits:[],src:'OSM'});});
-    const arr=[...m.values()].map(s=>({s,d:dist(pos,s),j:JIRO_RE.test(s.name)})).sort((a,b)=>(b.j-a.j)||(a.d-b.d)).slice(0,200);
+    (j.elements||[]).forEach(el=>{const lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(lat==null)return;const t=el.tags||{};const id='osm-'+el.type+el.id;m.set(id,{id,cat:state.mode,name:t.name||t['name:ja']||t.brand||'（名称不明）',lat,lon,hours:t.opening_hours||'',visits:[],src:'OSM',_c:classify(t)});});
+    const arr=[...m.values()].map(s=>{const c=s._c;delete s._c;return{s,d:dist(pos,s),j:c===state.mode?2:(c?0:(M.tag.test(s.name)?1:0))};}).sort((a,b)=>(b.j-a.j)||(a.d-b.d)).slice(0,200);
     if(!arr.length){body.innerHTML='<p class="sub">見つかりませんでした。「ここを登録」で手動追加できます。</p>';return;}
-    body.innerHTML=arr.map((x,i)=>{const has=list().some(y=>y.id===x.s.id);return`<div class="cand"><div>${esc(x.s.name)}${x.j?'<span class="tag">二郎系?</span>':''}<br><small>${dirName(bear(pos,x.s))} ${fmtD(x.d)}</small></div><button data-i="${i}" ${has?'disabled':''}>${has?'追加済':'追加'}</button></div>`;}).join('');
-    body.onclick=e=>{const btn=e.target.closest('button[data-i]');if(!btn||btn.disabled)return;const x=arr[+btn.dataset.i];list().push(x.s);state.hidden=state.hidden.filter(h=>h!==x.s.id);if(!demo)save();btn.textContent='追加済';btn.disabled=true;selId=x.s.id;dirty=true;renderCard();};
+    body.innerHTML=arr.map((x,i)=>{const has=pool().some(y=>y.id===x.s.id);return`<div class="cand"><div>${esc(x.s.name)}${x.j===2?'<span class="tag">'+M.label+'</span>':x.j?'<span class="tag">'+M.label+'?</span>':''}<br><small>${dirName(bear(pos,x.s))} ${fmtD(x.d)}</small></div><button data-i="${i}" ${has?'disabled':''}>${has?'追加済':'追加'}</button></div>`;}).join('');
+    body.onclick=e=>{const btn=e.target.closest('button[data-i]');if(!btn||btn.disabled)return;const x=arr[+btn.dataset.i];pool().push(x.s);state.hidden=state.hidden.filter(h=>h!==x.s.id);if(!demo)save();btn.textContent='追加済';btn.disabled=true;selId=x.s.id;dirty=true;renderCard();};
   }catch(err){body.innerHTML='<p class="sub">検索に失敗しました（電波状況か、検索サーバーの混雑の可能性があります）。少し待ってからもう一度お試しください。</p>';}
 }
 $('bFind').onclick=findCands;
@@ -410,40 +442,56 @@ $('bCandClose').onclick=()=>$('dCand').close();
 $('bAdd').onclick=()=>{
   if(demo||!pos){toast('位置情報が取れていないので登録できません');return;}
   const n=prompt('今いる場所の店名を入力してください');if(!n||!n.trim())return;
-  const s={id:'m-'+Date.now(),name:n.trim(),lat:pos.lat,lon:pos.lon,hours:'',visits:[],src:'手動'};
+  const s={id:'m-'+Date.now(),cat:state.mode,name:n.trim(),lat:pos.lat,lon:pos.lon,hours:'',visits:[],src:'手動'};
   state.shops.push(s);save();selId=s.id;dirty=true;renderCard();toast('登録しました');
 };
 
 const shareUrl=()=>location.origin+location.pathname+'?openExternalBrowser=1';
-const SHARE_TEXT='二郎系を探せ！マシマシレーダー';
+const SHARE_TEXT='二郎系・中本・家系を探せ！マシマシレーダー';
 const lineSend=()=>{location.href='https://line.me/R/msg/text/?'+encodeURIComponent(SHARE_TEXT+'\n'+shareUrl());};
 $('bShare').onclick=()=>{if(navigator.share)navigator.share({title:'マシマシレーダー',text:SHARE_TEXT,url:shareUrl()}).catch(()=>{});else lineSend();};
 $('bLine').onclick=lineSend;
 
 $('bSet').onclick=()=>{$('snd').checked=state.sound;$('dSet').showModal();};
 $('bSetClose').onclick=()=>$('dSet').close();
-PRESETS.forEach(([n,c])=>{const b=document.createElement('button');b.dataset.c=c;b.innerHTML=`<span class="chip" style="background:${c}"></span>${n}`;b.onclick=()=>{state.rim=c;save();applyRim(c);};$('presets').appendChild(b);});
-$('cPick').addEventListener('input',e=>{state.rim=e.target.value;save();applyRim(state.rim);});
+PRESETS.forEach(([n,c])=>{const b=document.createElement('button');b.dataset.c=c;b.innerHTML=`<span class="chip" style="background:${c}"></span>${n}`;b.onclick=()=>{state.rims[state.mode]=c;save();applyRim(c);};$('presets').appendChild(b);});
+$('cPick').addEventListener('input',e=>{state.rims[state.mode]=e.target.value;save();applyRim(e.target.value);});
 $('snd').onchange=e=>{state.sound=e.target.checked;save();};
 $('bSim').onclick=()=>{$('dSet').close();startSim();};
 $('bAuto').onclick=()=>{$('dSet').close();if(demo||!pos){toast('位置情報が取れていないので検索できません');return;}maybeAuto(true);};
 $('bComp').onclick=()=>{startCompass();toast(compassOn?'方位センサーはオンです':'方位センサーを確認しています');};
 $('bExp').onclick=()=>{
-  const data={shops:state.shops.map(({id,name,lat,lon,hours,src})=>({id,name,lat,lon,hours,src}))};
+  const data={shops:state.shops.map(({id,cat,name,lat,lon,hours,src})=>({id,cat:cat||'jiro',name,lat,lon,hours,src}))};
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,1)],{type:'application/json'}));a.download='mashimashi-shops.json';a.click();
 };
 $('bImp').onclick=()=>$('fImp').click();
 $('fImp').onchange=async e=>{
   const f=e.target.files[0];if(!f)return;
   try{const d=JSON.parse(await f.text());let n=0;
-    (d.shops||[]).forEach(s=>{if(!s||typeof s.lat!=='number'||typeof s.lon!=='number'||!s.name)return;if(state.shops.some(x=>x.id===s.id))return;state.shops.push({id:String(s.id||('i-'+Date.now()+n)),name:String(s.name),lat:s.lat,lon:s.lon,hours:String(s.hours||''),src:String(s.src||'読込'),visits:[]});n++;});
+    (d.shops||[]).forEach(s=>{if(!s||typeof s.lat!=='number'||typeof s.lon!=='number'||!s.name)return;if(state.shops.some(x=>x.id===s.id))return;state.shops.push({id:String(s.id||('i-'+Date.now()+n)),cat:MODES[s.cat]?s.cat:'jiro',name:String(s.name),lat:s.lat,lon:s.lon,hours:String(s.hours||''),src:String(s.src||'読込'),visits:[]});n++;});
     save();dirty=true;renderCard();toast(n+'店を追加しました');
   }catch(err){toast('ファイルを読み込めませんでした');}
   e.target.value='';
 };
 
 if(/\bLine\//i.test(navigator.userAgent))$('lineBanner').style.display='block';
-applyRim(state.rim);renderCard();requestAnimationFrame(frame);
+function applyMode(dir){
+  const M=MODES[state.mode];$('ttl').textContent=M.title;document.title=M.title;
+  document.querySelectorAll('#dots i').forEach((d,i)=>d.classList.toggle('on',MODE_KEYS[i]===state.mode));
+  applyRim(state.rims[state.mode]);selId=null;nextPing=0;dirty=true;renderCard();
+  if(dir&&$('ttl').animate)$('ttl').animate([{transform:`translateX(${dir*36}px)`,opacity:0},{transform:'none',opacity:1}],{duration:240,easing:'ease-out'});
+  if(dir&&$('dev').animate)$('dev').animate([{transform:'rotate('+(dir*-8)+'deg) scale(.97)'},{transform:'none'}],{duration:320,easing:'cubic-bezier(.2,1.4,.4,1)'});
+}
+function setMode(dir){unlock();state.mode=MODE_KEYS[(MODE_KEYS.indexOf(state.mode)+dir+3)%3];save();switchSnd();applyMode(dir);toast(MODES[state.mode].title);}
+let swX=null,swY=null;
+$('modeSw').addEventListener('pointerdown',e=>{swX=e.clientX;swY=e.clientY;});
+$('modeSw').addEventListener('pointerup',e=>{
+  if(swX==null)return;const dx=e.clientX-swX,dy=e.clientY-swY;swX=null;
+  if(Math.abs(dx)>28&&Math.abs(dx)>Math.abs(dy)){setMode(dx<0?1:-1);return;}
+  const arr=e.target.closest('.arr');if(arr)setMode(+arr.dataset.d);
+});
+$('modeSw').addEventListener('pointercancel',()=>{swX=null;});
+applyMode(0);requestAnimationFrame(frame);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
